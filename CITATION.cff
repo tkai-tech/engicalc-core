@@ -1,9 +1,9 @@
 cff-version: 1.2.0
 title: engicalc-core
 abstract: >-
-  24 Auslegungsformeln für den Maschinen- und Anlagenbau (Strömung, Wärme, Festigkeit,
-  Maschinenelemente, Pumpen, Akustik) als abhängigkeitsfreie JavaScript-Bibliothek.
-message: Wenn Sie diese Bibliothek verwenden, zitieren Sie sie bitte wie folgt.
+  24 engineering formulas for mechanical and plant engineering (fluid mechanics, heat
+  transfer, strength, machine elements, pumps, acoustics) as a dependency-free JavaScript library.
+message: If you use this library, please cite it as below.
 type: software
 authors:
   - name: tkai.tech
@@ -11,8 +11,8 @@ authors:
 repository-code: https://github.com/tkai-tech/engicalc-core
 url: https://engicalc.tkai.tech
 license: MIT
-version: 0.1.1
-date-released: 2026-09-17
+version: 0.1.2
+date-released: 2026-10-04
 keywords:
   - engineering
   - maschinenbau
