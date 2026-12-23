@@ -48,8 +48,38 @@ test("Festigkeit", () => {
   nah(b.M, 250000);
   nah(b.sigma, 250);
   nah(b.auslastung, 1);
-  nah(festigkeit.knickung({ beta: 1, L: 1000, F: 1, E: 210000, I: 1, A: 1 }).Fk, Math.PI ** 2 * 210000 * 1e4 / 1e6);
+  // Euler-Formel allein (ohne A keine Schlankheit, also keine Umschaltung auf Tetmajer)
+  nah(festigkeit.knickung({ beta: 1, L: 1000, F: 1, E: 210000, I: 1 }).Fk, Math.PI ** 2 * 210000 * 1e4 / 1e6);
+  // S235, I 50 cm⁴, A 1200 mm² (i = 20,41 mm). Schlank (λ 147): Euler.
+  const kE = festigkeit.knickung({ beta: 1, L: 3000, F: 20000, E: 210000, I: 50, A: 1200 });
+  assert.equal(kE.verfahren, "euler");
+  assert.equal(kE.eulerGueltig, true);
+  nah(kE.Fk, 115145, 1e-4);
+  // λ 73,48 unter der Grenzschlankheit 105: Tetmajer, σ_K = 310 − 1,14 · 73,48 = 226,2 N/mm², F_k = 271,5 kN
+  const kT = festigkeit.knickung({ beta: 1, L: 1500, F: 20000, E: 210000, I: 50, A: 1200 });
+  assert.equal(kT.verfahren, "tetmajer");
+  assert.equal(kT.eulerGueltig, false);
+  nah(kT.lambda, 73.48, 1e-3);
+  nah(kT.Fk, 271500, 1e-3);
+  nah(kT.sicherheit, 13.57, 1e-3);
+  // λ 14,7: Tetmajer läge über der Streckgrenze, also 235 N/mm² · 1200 mm² = 282 kN
+  const kQ = festigkeit.knickung({ beta: 1, L: 300, F: 20000, E: 210000, I: 50, A: 1200 });
+  assert.equal(kQ.verfahren, "quetschgrenze");
+  nah(kQ.Fk, 282000);
+  // Anderer Werkstoff oder kein Querschnitt: Euler, Gültigkeit ungeprüft
+  const kS = festigkeit.knickung({ beta: 1, L: 1500, F: 20000, E: 70000, I: 50, A: 1200, werkstoff: "sonstig" });
+  assert.equal(kS.verfahren, "euler");
+  assert.equal(kS.eulerGueltig, undefined);
+  assert.equal(festigkeit.knickung({ beta: 1, L: 1500, F: 20000, E: 210000, I: 50 }).eulerGueltig, undefined);
+  assert.equal(festigkeit.knickung({ beta: 0, L: 1500, F: 20000, E: 210000, I: 50, A: 1200 }), null);
   nah(festigkeit.spannung({ F: 0, A: 0, Mb: 0, W: 0, Mt: 200, Wp: 20, sigmaZul: 0 }).sv, Math.sqrt(300));
+  // Druck plus Biegung: an der Biegedruckseite addieren sich die Beträge, −20 − 20 = −40 N/mm²
+  nah(festigkeit.spannung({ F: -20000, A: 1000, Mb: 100, W: 5, Mt: 0, Wp: 0, sigmaZul: 100 }).sv, 40);
+  const zug = festigkeit.spannung({ F: 10000, A: 500, Mb: 200, W: 10, Mt: 150, Wp: 20, sigmaZul: 156 });
+  const druck = festigkeit.spannung({ F: -10000, A: 500, Mb: 200, W: 10, Mt: 150, Wp: 20, sigmaZul: 156 });
+  nah(zug.sv, Math.sqrt(40 * 40 + 3 * 7.5 * 7.5));       // 42,06 N/mm²
+  nah(druck.sv, zug.sv);
+  assert.equal(druck.sz, -20);
   const r = festigkeit.querschnitt({ form: "rechteck", a: 10, b: 20 });
   nah(r.I, 10 * 8000 / 12);
   nah(r.W, 10 * 400 / 6);
@@ -64,23 +94,48 @@ test("Maschinenelemente", () => {
   // Vorspannkraft so gewählt, dass die Vergleichsspannung genau nu · Rp beträgt
   const r = maschinenelemente.schraube({ gewinde: "M10", rp: 640, nu: 0.9, mu: 0.12 });
   const [As, P, d2] = maschinenelemente.GEWINDE.M10;
-  const Wp = Math.PI * Math.pow(Math.sqrt(As * 4 / Math.PI), 3) / 16;
+  const Wp = Math.PI * Math.pow(Math.sqrt(As * 4 / Math.PI), 3) / 12;
   const tau = r.Fv * (d2 / 2) * (P / (Math.PI * d2) + 0.12 / Math.cos(Math.PI / 6)) / Wp;
   nah(Math.sqrt((r.Fv / As) ** 2 + 3 * tau ** 2), 0.9 * 640);
   nah(maschinenelemente.passfeder({ d: 40, Mt: 200, h: 8, l: 50, n: 1, pZul: 100 }).Fu, 10000);
   assert.equal(maschinenelemente.pressverbindung({ d: 50, l: 40, p: 50, mu: 0.1, S: 2, Mt: 1e6 }).ausreichend, false);
   nah(maschinenelemente.schweissnaht({ F: 10, faktor: 1, a: 5, l: 100, sigmaZul: 20 }).s, 20);
   assert.equal(maschinenelemente.schraube({ gewinde: "M99", rp: 640, nu: 0.9, mu: 0.12 }), null);
+  // VDI 2230 Blatt 1, Tab. A1 (μ = 0,12, ν = 0,9): F_M [kN] und M_A [Nm], Abweichung höchstens 1 %
+  const vdi = [["M6", "8.8", 10.2, 10.1], ["M10", "10.9", 43.4, 71], ["M12", "10.9", 63.2, 123],
+    ["M16", "8.8", 80.9, 206], ["M20", "8.8", 130, 415], ["M24", "12.9", 313, 1190]];
+  for (const [gewinde, klasse, FM, MA] of vdi) {
+    const s = maschinenelemente.schraube({ gewinde, klasse, nu: 0.9, mu: 0.12 });
+    nah(s.Fv / 1000, FM, 0.01);
+    nah(s.Ma / 1000, MA, 0.01);
+  }
+  // Kopfreibdurchmesser M10: (d_w 14,63 + d_h 11) / 2
+  nah(maschinenelemente.GEWINDE.M10[3], 12.815);
+  assert.equal(maschinenelemente.rp02("8.8", "M16"), 640);
+  assert.equal(maschinenelemente.rp02("8.8", "M20"), 660);
+  assert.equal(maschinenelemente.schraube({ gewinde: "M10", klasse: "9.9", nu: 0.9, mu: 0.12 }), null);
 });
 
 test("Pumpen", () => {
   nah(pumpen.pumpe({ q: 36, h: 10, rho: 1000, eta: 0.5, etaM: 0.9 }).Phyd, 981);
-  nah(pumpen.dampfdruckWasser(100), 101325, 1e-3);         // Siedepunkt bei Normdruck
-  nah(pumpen.dampfdruckWasser(20), 2339, 5e-3);
+  // Prüfwerte der IAPWS-IF97, Tab. 35: 300 K, 500 K, 600 K
+  nah(pumpen.dampfdruckWasser(300 - 273.15), 3536.58941, 1e-8);
+  nah(pumpen.dampfdruckWasser(500 - 273.15), 2638897.76, 1e-8);
+  nah(pumpen.dampfdruckWasser(600 - 273.15), 12344314.6, 1e-8);
+  // NIST WebBook, Sättigungsdruck Wasser: 20 °C 2339,32 Pa, 100 °C 1,01418 bar, 150 °C 4,76165 bar, 200 °C 15,5493 bar
+  nah(pumpen.dampfdruckWasser(20), 2339.32, 5e-4);
+  nah(pumpen.dampfdruckWasser(100), 101418, 5e-4);
+  nah(pumpen.dampfdruckWasser(150), 476165, 5e-4);
+  nah(pumpen.dampfdruckWasser(200), 1554930, 5e-4);
+  assert.ok(isNaN(pumpen.dampfdruckWasser(-5)));
+  assert.ok(isNaN(pumpen.dampfdruckWasser(400)));
+  assert.equal(pumpen.npsh({ pe: 300, t: 400, z: 3, hv: 1, rho: 900, erf: 2 }), null);
   nah(pumpen.foerderhoehe({ z: 5, dpv: 0, p2: 1.981, p1: 1, rho: 1000 }).HA, 15);
-  const n = pumpen.npsh({ pe: 1.01325, t: 100, z: 3, hv: 1, rho: 958, erf: 1.5 });
+  const n = pumpen.npsh({ pe: 1.01418, t: 100, z: 3, hv: 1, rho: 958, erf: 1.5 });
   nah(n.vorhanden, 2, 1e-3);                                // Siedewasser: nur die Zulaufhöhe zählt
-  assert.ok(Math.abs(n.reserve) < 0.01);                    // Antoine liegt bei 100 °C 11 Pa über Normdruck
+  assert.ok(Math.abs(n.reserve) < 0.001);
+  // Druckbehälter 6 bar, 150 °C, Zulauf 4 m, h_v 1 m, ρ 917,0 kg/m³: (6 − 4,76165) · 1e5 / (917,0 · 9,81) + 3 = 16,77 m
+  nah(pumpen.npsh({ pe: 6, t: 150, z: 4, hv: 1, rho: 917.008 }).vorhanden, 16.77, 1e-3);
 });
 
 test("Akustik", () => {

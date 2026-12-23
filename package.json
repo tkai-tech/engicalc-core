@@ -1,6 +1,6 @@
 {
   "name": "engicalc-core",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Engineering formulas for mechanical and plant engineering: pipe pressure drop (Darcy-Weisbach, Colebrook), heat transfer, beams and buckling, bolts, pumps and NPSH, acoustics. Zero dependencies, Node and browser.",
   "main": "index.js",
   "files": ["*.js", "!test.js"],

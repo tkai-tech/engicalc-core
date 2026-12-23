@@ -20,27 +20,46 @@
     return { f, M, sigma, auslastung: sigmaZul > 0 ? sigma / sigmaZul : NaN };
   }
 
-  // Zug, Biegung, Torsion und Vergleichsspannung nach GEH. F [N], A [mm²], Mb, Mt [Nm], W, Wp [cm³]
-  // → sz, sb, tt, sv [N/mm²], auslastung [-]; fehlende Anteile zählen als 0
+  // Zug/Druck, Biegung, Torsion und Vergleichsspannung nach GEH. F [N] (Druck negativ), A [mm²], Mb, Mt [Nm], W, Wp [cm³]
+  // → sz, sb, tt, sv [N/mm²], auslastung [-]; fehlende Anteile zählen als 0.
+  // sv gilt für die höchstbeanspruchte Randfaser: dort addieren sich die Beträge von sz und sb,
+  // bei Zug auf der Biegezugseite, bei Druck auf der Biegedruckseite.
   function spannung({ F, A, Mb, W, Mt, Wp, sigmaZul }) {
     const MB = Mb * 1000, WW = W * 1e3, MT = Mt * 1000, WP = Wp * 1e3;
     const sz = (A > 0 && !isNaN(F)) ? F / A : 0;
     const sb = (WW > 0 && !isNaN(MB)) ? MB / WW : 0;
     const tt = (WP > 0 && !isNaN(MT)) ? MT / WP : 0;
-    const sv = Math.sqrt(Math.pow(sz + sb, 2) + 3 * tt * tt);
+    const sv = Math.sqrt(Math.pow(Math.abs(sz) + Math.abs(sb), 2) + 3 * tt * tt);
     return { sz, sb, tt, sv, auslastung: sigmaZul > 0 ? sv / sigmaZul : NaN };
   }
 
-  // Knickung nach Euler. beta Knicklängenbeiwert, L [mm], F [N], E [N/mm²], I [cm⁴], A [mm²]
-  // → Lk [mm], Fk [N], lambda Schlankheit (nur mit A), sicherheit (nur mit F), eulerGueltig
-  function knickung({ beta, L, F, E, I, A }) {
+  // Tetmajer-Gerade für unelastisches Knicken: sigmaK = a − b·lambda [N/mm²], gültig unter der
+  // Grenzschlankheit lambdaG, nach oben begrenzt durch die Streckgrenze Re (Quetschgrenze).
+  const TETMAJER = { S235: { a: 310, b: 1.14, lambdaG: 105, Re: 235 } };
+
+  // Knickung. Ab der Grenzschlankheit nach Euler, darunter für S235 nach Tetmajer.
+  // beta Knicklängenbeiwert, L [mm], F [N], E [N/mm²], I [cm⁴], A [mm²],
+  // werkstoff "S235" (Vorgabe); jeder andere Wert rechnet nur Euler, die Gültigkeit bleibt ungeprüft.
+  // → Lk [mm], Fk [N], verfahren "euler" | "tetmajer" | "quetschgrenze", sicherheit (nur mit F),
+  //   mit A zusätzlich lambda Schlankheit und sigmaK [N/mm²], bei S235 dazu eulerGueltig.
+  //   Ohne A oder mit anderem Werkstoff fehlt eulerGueltig: Fk ist dann Euler ohne Prüfung der Grenze.
+  function knickung({ beta, L, F, E, I, A, werkstoff = "S235" }) {
     const Imm = I * 1e4;
-    if (!(L > 0 && E > 0 && Imm > 0)) return null;
+    if (!(beta > 0 && L > 0 && E > 0 && Imm > 0)) return null;
     const Lk = beta * L;
-    const r = { Lk, Fk: Math.PI * Math.PI * E * Imm / (Lk * Lk) };
+    const r = { Lk, Fk: Math.PI * Math.PI * E * Imm / (Lk * Lk), verfahren: "euler" };
     if (A > 0) {
       r.lambda = Lk / Math.sqrt(Imm / A);
-      r.eulerGueltig = !(r.lambda < 105);
+      const t = TETMAJER[werkstoff];
+      if (t) {
+        r.eulerGueltig = !(r.lambda < t.lambdaG);
+        if (!r.eulerGueltig) {
+          const sigmaT = t.a - t.b * r.lambda;
+          r.verfahren = sigmaT > t.Re ? "quetschgrenze" : "tetmajer";
+          r.Fk = Math.min(sigmaT, t.Re) * A;
+        }
+      }
+      r.sigmaK = r.Fk / A;
     }
     if (F > 0) r.sicherheit = r.Fk / F;
     return r;

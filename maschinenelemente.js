@@ -2,33 +2,43 @@
 (function (root) {
   "use strict";
 
-  // Regelgewinde: [Spannungsquerschnitt As mm², Steigung P mm, Flankendurchmesser d2 mm, Kopfauflage Dkm mm]
+  // Regelgewinde: [Spannungsquerschnitt As mm², Steigung P mm, Flankendurchmesser d2 mm,
+  // mittlerer Reibdurchmesser der Kopfauflage Dkm = (dw + dh)/2 mm]
+  // dw Auflagedurchmesser Sechskantkopf (ISO 4014/4017, Mindestwert), dh Durchgangsbohrung "mittel" (ISO 273)
   const GEWINDE = {
-    M6:  [20.1, 1.0, 5.35, 9],
-    M8:  [36.6, 1.25, 7.19, 11.5],
-    M10: [58.0, 1.5, 9.03, 14.5],
-    M12: [84.3, 1.75, 10.86, 16.5],
-    M16: [157, 2.0, 14.70, 22],
-    M20: [245, 2.5, 18.38, 27.7],
-    M24: [353, 3.0, 22.05, 33.2]
+    M6:  [20.1, 1.0, 5.35, 7.74],
+    M8:  [36.6, 1.25, 7.19, 10.315],
+    M10: [58.0, 1.5, 9.03, 12.815],
+    M12: [84.3, 1.75, 10.86, 15.065],
+    M16: [157, 2.0, 14.70, 19.995],
+    M20: [245, 2.5, 18.38, 25.095],
+    M24: [353, 3.0, 22.05, 29.805]
   };
 
-  // Schraube, vereinfacht nach VDI 2230: Montagevorspannkraft, bei der σ_red = nu · Rp0,2 (Zug + Torsion).
-  // gewinde "M6".."M24", rp [N/mm²], nu Ausnutzung [-], mu Reibzahl [-]
-  // → As [mm²], Fv [N], Ma Anziehmoment [Nmm], Fq übertragbare Querkraft je Fuge bei μ = 0,15 [N]
-  function schraube({ gewinde, rp, nu, mu }) {
+  // Mindeststreckgrenze Rp0,2 nach ISO 898-1 [N/mm²]. klasse "8.8" | "10.9" | "12.9", gewinde "M6".."M24"
+  function rp02(klasse, gewinde) {
+    const d = parseFloat(String(gewinde).slice(1));
+    return { "8.8": d <= 16 ? 640 : 660, "10.9": 940, "12.9": 1100 }[klasse];
+  }
+
+  // Schraube, vereinfacht nach VDI 2230: Montagevorspannkraft, bei der σ_red = nu · Rp0,2 (Zug + Torsion,
+  // Torsion mit W_p = π/12 · d0³ wie in VDI 2230), eine Reibzahl für Gewinde und Kopfauflage.
+  // gewinde "M6".."M24", klasse "8.8" | "10.9" | "12.9" oder rp [N/mm²] direkt, nu Ausnutzung [-], mu Reibzahl [-]
+  // → As [mm²], rp [N/mm²], Fv [N], Ma Anziehmoment [Nmm], Fq übertragbare Querkraft je Fuge bei μ = 0,15 [N]
+  function schraube({ gewinde, klasse, rp, nu, mu }) {
     const g = GEWINDE[gewinde];
-    if (!g || !(nu > 0 && mu > 0)) return null;
+    if (klasse !== undefined) rp = rp02(klasse, gewinde);
+    if (!g || !(rp > 0 && nu > 0 && mu > 0)) return null;
     const [As, P, d2, Dkm] = g;
     const tanPhi = P / (Math.PI * d2);
     const tanRho = mu / Math.cos(Math.PI / 6);
     const d0 = Math.sqrt(As * 4 / Math.PI);
-    const Wp = Math.PI * Math.pow(d0, 3) / 16;
+    const Wp = Math.PI * Math.pow(d0, 3) / 12;
     const kTau = (d2 / 2) * (tanPhi + tanRho) / Wp;
     const kSig = 1 / As;
     const Fv = nu * rp / Math.sqrt(kSig * kSig + 3 * kTau * kTau);
     const Ma = Fv * (0.16 * P + mu * (0.58 * d2 + Dkm / 2));
-    return { As, Fv, Ma, Fq: Fv * 0.15 };
+    return { As, rp, Fv, Ma, Fq: Fv * 0.15 };
   }
 
   // Pressverbindung. d, l [mm], p Fugendruck [N/mm²], mu [-], S Sicherheit [-], Mt [Nm]
@@ -70,7 +80,7 @@
     return r;
   }
 
-  const api = { GEWINDE, schraube, pressverbindung, passfeder, schweissnaht };
+  const api = { GEWINDE, rp02, schraube, pressverbindung, passfeder, schweissnaht };
   if (typeof module === "object" && module.exports) module.exports = api;
   else (root.EngiCalc = root.EngiCalc || {}).maschinenelemente = api;
 })(this);

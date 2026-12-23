@@ -27,17 +27,29 @@
     return { hz: z, hp, hv, HA: z + hp + hv };
   }
 
-  // Dampfdruck von Wasser nach Antoine (1 bis 100 °C). t [°C] → [Pa]
+  // Dampfdruck von Wasser nach IAPWS-IF97, Region 4 (Sättigungslinie, 0 bis 373,946 °C).
+  // t [°C] → [Pa], außerhalb des Bereichs NaN
+  const N4 = [0.11670521452767e4, -0.72421316703206e6, -0.17073846940092e2, 0.12020824702470e5,
+    -0.32325550322333e7, 0.14915108613530e2, -0.48232657361591e4, 0.40511340542057e6,
+    -0.23855557567849, 0.65017534844798e3];
   function dampfdruckWasser(t) {
-    return Math.pow(10, 8.07131 - 1730.63 / (233.426 + t)) * 133.322;
+    const T = t + 273.15;
+    if (!(T >= 273.15 && T <= 647.096)) return NaN;
+    const th = T + N4[8] / (T - N4[9]);
+    const A = th * th + N4[0] * th + N4[1];
+    const B = N4[2] * th * th + N4[3] * th + N4[4];
+    const C = N4[5] * th * th + N4[6] * th + N4[7];
+    return Math.pow(2 * C / (-B + Math.sqrt(B * B - 4 * A * C)), 4) * 1e6;
   }
 
-  // NPSH der Anlage. pe Druck am Saugspiegel [bar abs], t [°C], z Zulaufhöhe [m], hv Saugverluste [m],
-  // rho [kg/m³], erf NPSH der Pumpe [m] → pd [Pa], vorhanden [m], reserve [m] (nur mit erf, 0,5 m Zuschlag)
+  // NPSH der Anlage (Wasser). pe Druck am Saugspiegel [bar abs], t [°C], z Zulaufhöhe [m], hv Saugverluste [m],
+  // rho [kg/m³] passend zur Temperatur, erf NPSH der Pumpe [m]
+  // → pd [Pa], vorhanden [m], reserve [m] (nur mit erf, 0,5 m Zuschlag); null außerhalb 0 bis 373,946 °C
   function npsh({ pe, t, z, hv, rho, erf }) {
     const PE = pe * 1e5;
     if ([PE, t, z, hv].some(isNaN) || !(rho > 0)) return null;
     const pd = dampfdruckWasser(t);
+    if (isNaN(pd)) return null;
     const vorhanden = (PE - pd) / (rho * g) + z - hv;
     const r = { pd, vorhanden };
     if (!isNaN(erf)) r.reserve = vorhanden - (erf + 0.5);
