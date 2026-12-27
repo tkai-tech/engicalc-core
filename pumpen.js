@@ -3,11 +3,11 @@
   "use strict";
   const g = 9.81;
 
-  // Pumpenleistung. q [m³/h], h Förderhöhe [m], rho [kg/m³], eta Pumpe, etaM Motor [-]
+  // Pumpenleistung. q [m³/h], h Förderhöhe [m], rho [kg/m³], eta Pumpe, etaM Motor [-] (als Anteil, höchstens 1)
   // → Phyd, Pw (nur mit eta), Pel (nur mit eta und etaM) [W], dp [Pa]
   function pumpe({ q, h, rho, eta, etaM }) {
     const Q = q / 3600;
-    if (!(Q > 0 && h > 0 && rho > 0)) return null;
+    if (!(Q > 0 && h > 0 && rho > 0) || eta > 1 || etaM > 1) return null;
     const Phyd = rho * g * Q * h;
     const r = { Phyd, dp: rho * g * h };
     if (eta > 0) {

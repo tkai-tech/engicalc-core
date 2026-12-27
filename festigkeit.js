@@ -15,17 +15,21 @@
       case "2": f = 5 * F * Math.pow(L, 4) / (384 * E * Imm); M = F * L * L / 8; break;
       case "3": f = F * Math.pow(L, 3) / (3 * E * Imm); M = F * L; break;
       case "4": f = F * Math.pow(L, 4) / (8 * E * Imm); M = F * L * L / 2; break;
+      default: return null;
     }
     const sigma = M / Wmm;
     return { f, M, sigma, auslastung: sigmaZul > 0 ? sigma / sigmaZul : NaN };
   }
 
   // Zug/Druck, Biegung, Torsion und Vergleichsspannung nach GEH. F [N] (Druck negativ), A [mm²], Mb, Mt [Nm], W, Wp [cm³]
-  // → sz, sb, tt, sv [N/mm²], auslastung [-]; fehlende Anteile zählen als 0.
+  // → sz, sb, tt, sv [N/mm²], auslastung [-]; fehlende Anteile zählen als 0,
+  // eine Last ohne ihren Querschnittswert (F ohne A, Mb ohne W, Mt ohne Wp) → null.
   // sv gilt für die höchstbeanspruchte Randfaser: dort addieren sich die Beträge von sz und sb,
   // bei Zug auf der Biegezugseite, bei Druck auf der Biegedruckseite.
   function spannung({ F, A, Mb, W, Mt, Wp, sigmaZul }) {
     const MB = Mb * 1000, WW = W * 1e3, MT = Mt * 1000, WP = Wp * 1e3;
+    const ohne = (last, wert) => !isNaN(last) && last !== 0 && !(wert > 0);
+    if (ohne(F, A) || ohne(MB, WW) || ohne(MT, WP)) return null;
     const sz = (A > 0 && !isNaN(F)) ? F / A : 0;
     const sb = (WW > 0 && !isNaN(MB)) ? MB / WW : 0;
     const tt = (WP > 0 && !isNaN(MT)) ? MT / WP : 0;
@@ -66,7 +70,8 @@
   }
 
   // Querschnittswerte, alle Maße [mm]. form "rechteck" (a=b, b=h), "kreis" (a=d), "rohr" (a=D, b=d),
-  // sonst Kastenprofil (a=B, b=H, c=b, d=h) → A [mm²], I [mm⁴], W [mm³]
+  // sonst Kastenprofil (a=B, b=H, c=b, d=h), scharfkantig gerechnet: Normprofile mit Eckradien
+  // liegen 3 bis 5 % darunter → A [mm²], I [mm⁴], W [mm³]
   function querschnitt({ form, a, b, c, d }) {
     let A, I, W;
     if (form === "rechteck") {

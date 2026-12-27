@@ -27,6 +27,14 @@ test("Strömung", () => {
   nah(stroemung.ausfluss({ h: 5, d: 10, mu: 1 }).v, Math.sqrt(98.1));
   nah(stroemung.bernoulli({ p1: 1, h1: 10, v1: 0, h2: 0, v2: 0, rho: 1000, dpv: 0 }).p2, 1e5 + 98100);
   assert.equal(stroemung.druckverlust({ q: 0, d: 100, l: 1, k: 0, rho: 1000, nu: 1, zeta: 0 }), null);
+  // fehlende oder unzulässige Eingaben: null statt NaN
+  assert.equal(stroemung.druckverlust({ q: 1, d: 100, l: 1, k: NaN, rho: 1000, nu: 1, zeta: 0 }), null);
+  assert.equal(stroemung.druckverlust({ q: 1, d: 100, l: 1, k: 0, rho: 1000, nu: 1, zeta: NaN }), null);
+  assert.equal(stroemung.druckverlust({ q: 1, d: 100, l: 1, k: -1, rho: 1000, nu: 1, zeta: 0 }), null);
+  assert.equal(dt.uebergang, false);
+  assert.equal(stroemung.druckverlust({ q: Math.PI / 4 * 0.01 * 3600 * 0.03, d: 100, l: 1, k: 0, rho: 1000, nu: 1, zeta: 0 }).uebergang, true);
+  assert.equal(stroemung.bernoulli({ p1: 1, h1: 10, v1: 0, h2: 0, v2: 0, rho: 0, dpv: 0 }), null);
+  assert.equal(stroemung.ausfluss({ h: 5, d: 10, mu: 1.5 }), null);
 });
 
 test("Wärme", () => {
@@ -40,6 +48,16 @@ test("Wärme", () => {
   nah(waerme.aufheizen({ m: 1000, c: 4.19, t1: 10, t2: 60, t: 1, eta: 1 }).P, 1000 * 4.19 * 50 / 3600);
   const iso = waerme.rohrisolierung({ d1: 50, s: 0, ti: 80, ta: 20, lambda: 0.04, alpha: 10, l: 1 });
   nah(iso.qm, iso.Q0);                                   // ohne Dämmung gleich dem blanken Rohr
+  // Schicht 2 mit Dicke, aber ohne λ: früher fiel sie still weg (U 2,15 statt 0,337)
+  assert.equal(waerme.uWert({ alphaI: 7.7, alphaA: 25, s1: 240, lambda1: 0.8, s2: 100 }), null);
+  nah(waerme.uWert({ alphaI: 7.7, alphaA: 25, s1: 240, lambda1: 0.8, s2: 100, lambda2: 0.04 }).U, 1 / (1 / 7.7 + 0.04 + 0.3 + 2.5));
+  assert.equal(waerme.uWert({ alphaI: 7.7, alphaA: 25, s1: NaN, lambda1: 0.8 }), null);
+  assert.equal(waerme.uWert({ alphaI: 7.7, alphaA: 25, s1: -10, lambda1: 0.8 }), null);
+  // warme Seite wird wärmer: Leistung negativ, also ungültig; unbekannte Bauart: null
+  assert.equal(waerme.waermetauscher({ typ: "gegen", th1: 60, th2: 90, tk1: 20, tk2: 50, m: 3600, cp: 4.19, U: 1000 }).gueltig, false);
+  assert.equal(waerme.waermetauscher({ typ: "kreuz", th1: 90, th2: 60, tk1: 20, tk2: 50, m: 3600, cp: 4.19, U: 1000 }), null);
+  assert.equal(waerme.strahlung({ t1: 100, t2: 0, eps: 1.5, a: 1 }), null);
+  assert.equal(waerme.aufheizen({ m: 1000, c: 4.19, t1: 10, t2: 60, t: 1, eta: 1.5 }), null);
 });
 
 test("Festigkeit", () => {
@@ -88,6 +106,10 @@ test("Festigkeit", () => {
   nah(rohr.I, kreis.I);
   nah(rohr.W, kreis.W);
   assert.equal(festigkeit.querschnitt({ form: "rohr", a: 20, b: 20 }), null);
+  assert.equal(festigkeit.biegung({ fall: "9", F: 1000, L: 1000, E: 210000, I: 1, W: 1 }), null);
+  // Kraft ohne Querschnitt: früher fiel der Anteil still weg
+  assert.equal(festigkeit.spannung({ F: 10000, A: 0, Mb: 200, W: 10, Mt: 0, Wp: 0 }), null);
+  assert.equal(festigkeit.spannung({ F: 10000, A: 500, Mb: 200, W: NaN, Mt: 0, Wp: 0 }), null);
 });
 
 test("Maschinenelemente", () => {
@@ -97,7 +119,21 @@ test("Maschinenelemente", () => {
   const Wp = Math.PI * Math.pow(Math.sqrt(As * 4 / Math.PI), 3) / 12;
   const tau = r.Fv * (d2 / 2) * (P / (Math.PI * d2) + 0.12 / Math.cos(Math.PI / 6)) / Wp;
   nah(Math.sqrt((r.Fv / As) ** 2 + 3 * tau ** 2), 0.9 * 640);
-  nah(maschinenelemente.passfeder({ d: 40, Mt: 200, h: 8, l: 50, n: 1, pZul: 100 }).Fu, 10000);
+  // Passfeder 12 × 8 nach DIN 6892 Methode C: tragende Höhe h − t1 = 8 − 5 = 3 mm, p = 10000 / (3 · 50) = 66,7 N/mm²
+  const pf = maschinenelemente.passfeder({ d: 40, Mt: 200, h: 8, l: 50, n: 1, pZul: 100 });
+  nah(pf.Fu, 10000);
+  nah(pf.hTr, 3);
+  nah(pf.p, 10000 / 150);
+  nah(pf.lErf, 10000 / 300);
+  nah(maschinenelemente.passfeder({ d: 40, Mt: 200, h: 8, l: 50, n: 2 }).p, 10000 / (3 * 50 * 2 * 0.75));
+  nah(maschinenelemente.passfeder({ d: 40, Mt: 200, h: 8.5, l: 50, n: 1 }).hTr, 0.45 * 8.5);   // keine Normhöhe
+  assert.equal(maschinenelemente.passfeder({ d: 40, Mt: 200, h: 8, l: 50, n: 3 }), null);
+  assert.equal(maschinenelemente.passfeder({ d: 40, Mt: 200, h: 8, l: 50, n: 1.5 }), null);
+  assert.equal(maschinenelemente.schraube({ gewinde: "M10", rp: 640, nu: 1.5, mu: 0.12 }), null);
+  assert.equal(maschinenelemente.pressverbindung({ d: 50, l: 40, p: 50, mu: 0.1, S: 0.5 }), null);
+  assert.ok(maschinenelemente.pressverbindung({ d: 50, l: 40, p: 50, mu: 0.1, S: NaN }).Mmax > 0);
+  assert.equal(maschinenelemente.schweissnaht({ F: 10, faktor: 0, a: 5, l: 100 }), null);
+  assert.equal(maschinenelemente.schweissnaht({ F: 10, faktor: NaN, a: 5, l: 100 }), null);
   assert.equal(maschinenelemente.pressverbindung({ d: 50, l: 40, p: 50, mu: 0.1, S: 2, Mt: 1e6 }).ausreichend, false);
   nah(maschinenelemente.schweissnaht({ F: 10, faktor: 1, a: 5, l: 100, sigmaZul: 20 }).s, 20);
   assert.equal(maschinenelemente.schraube({ gewinde: "M99", rp: 640, nu: 0.9, mu: 0.12 }), null);
@@ -118,6 +154,9 @@ test("Maschinenelemente", () => {
 
 test("Pumpen", () => {
   nah(pumpen.pumpe({ q: 36, h: 10, rho: 1000, eta: 0.5, etaM: 0.9 }).Phyd, 981);
+  assert.equal(pumpen.pumpe({ q: 36, h: 10, rho: 1000, eta: 70, etaM: 0.9 }), null);   // Prozent statt Anteil
+  assert.equal(pumpen.pumpe({ q: 36, h: 10, rho: 1000, eta: 0.7, etaM: 1.2 }), null);
+  assert.ok(pumpen.pumpe({ q: 36, h: 10, rho: 1000, eta: NaN, etaM: NaN }).Pw === undefined);
   // Prüfwerte der IAPWS-IF97, Tab. 35: 300 K, 500 K, 600 K
   nah(pumpen.dampfdruckWasser(300 - 273.15), 3536.58941, 1e-8);
   nah(pumpen.dampfdruckWasser(500 - 273.15), 2638897.76, 1e-8);
@@ -144,4 +183,8 @@ test("Akustik", () => {
   assert.equal(akustik.pegeladdition([NaN]), null);
   nah(akustik.entfernung({ faktor: 20, L1: 90, r1: 1, r2: 2 }).dL, 20 * Math.log10(2));
   nah(akustik.schallleistung({ Lw: 100, r: 1, Q: 1 }).Ls, 10 * Math.log10(4 * Math.PI));
+  assert.equal(akustik.pegeladdition([4000]), null);
+  assert.equal(akustik.entfernung({ faktor: NaN, L1: 90, r1: 1, r2: 2 }), null);
+  assert.equal(akustik.schallleistung({ Lw: 100, r: 1, Q: 0 }), null);
+  assert.equal(akustik.schallleistung({ Lw: 100, r: 1, Q: NaN }), null);
 });

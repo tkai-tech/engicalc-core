@@ -28,7 +28,7 @@
   function schraube({ gewinde, klasse, rp, nu, mu }) {
     const g = GEWINDE[gewinde];
     if (klasse !== undefined) rp = rp02(klasse, gewinde);
-    if (!g || !(rp > 0 && nu > 0 && mu > 0)) return null;
+    if (!g || !(rp > 0 && nu > 0 && nu <= 1 && mu > 0)) return null;
     const [As, P, d2, Dkm] = g;
     const tanPhi = P / (Math.PI * d2);
     const tanRho = mu / Math.cos(Math.PI / 6);
@@ -41,10 +41,10 @@
     return { As, rp, Fv, Ma, Fq: Fv * 0.15 };
   }
 
-  // Pressverbindung. d, l [mm], p Fugendruck [N/mm²], mu [-], S Sicherheit [-], Mt [Nm]
+  // Pressverbindung. d, l [mm], p Fugendruck [N/mm²], mu [-], S Sicherheit [-] (mindestens 1), Mt [Nm]
   // → Af [mm²], Mmax [Nmm], Fax [N], Mzul [Nmm] (nur mit S), ausreichend (nur mit S und Mt)
   function pressverbindung({ d, l, p, mu, S, Mt }) {
-    if (!(d > 0 && l > 0 && p > 0 && mu > 0)) return null;
+    if (!(d > 0 && l > 0 && p > 0 && mu > 0) || S < 1) return null;
     const Mmax = p * mu * Math.PI * d * d * l / 2;
     const r = { Af: Math.PI * d * l, Mmax, Fax: p * mu * Math.PI * d * l };
     if (S > 0) {
@@ -54,16 +54,22 @@
     return r;
   }
 
-  // Passfeder, Flächenpressung an der Nabe (tragende Höhe 0,45·h, ab 2 Federn Traganteil 0,75).
-  // d [mm], Mt [Nm], h, l [mm], n Anzahl, pZul [N/mm²] → Fu [N], p [N/mm²], auslastung, lErf [mm] (nur mit pZul)
+  // Wellennuttiefe t1 [mm] nach DIN 6885-1, Schlüssel ist die Passfederhöhe h [mm]
+  const T1 = { 2: 1.2, 3: 1.8, 4: 2.5, 5: 3, 6: 3.5, 7: 4, 8: 5, 9: 5.5, 10: 6, 11: 7, 12: 7.5, 14: 9,
+    16: 10, 18: 11, 20: 12, 22: 13, 25: 15, 28: 17, 32: 20 };
+
+  // Passfeder, Flächenpressung an der Nabe nach DIN 6892 Methode C: tragende Höhe h − t1 (DIN 6885-1),
+  // für andere Höhen 0,45·h; bei 2 Federn Traganteil 0,75.
+  // d [mm], Mt [Nm], h, l [mm], n Anzahl (1 oder 2), pZul [N/mm²]
+  // → Fu [N], hTr tragende Höhe [mm], p [N/mm²], auslastung, lErf [mm] (nur mit pZul)
   function passfeder({ d, Mt, h, l, n, pZul }) {
     const MT = Mt * 1000;
-    if (!(d > 0 && MT > 0 && h > 0 && l > 0 && n > 0)) return null;
+    if (!(d > 0 && MT > 0 && h > 0 && l > 0 && (n === 1 || n === 2))) return null;
     const Fu = 2 * MT / d;
-    const hTr = 0.45 * h;
-    const phi = n >= 2 ? 0.75 : 1;
+    const hTr = T1[h] ? h - T1[h] : 0.45 * h;
+    const phi = n === 2 ? 0.75 : 1;
     const p = Fu / (hTr * l * n * phi);
-    const r = { Fu, p, auslastung: pZul > 0 ? p / pZul : NaN };
+    const r = { Fu, hTr, p, auslastung: pZul > 0 ? p / pZul : NaN };
     if (pZul > 0) r.lErf = Fu / (hTr * pZul * n * phi);
     return r;
   }
@@ -72,7 +78,7 @@
   // → Aw [mm²], s bewertete Spannung [N/mm²], auslastung, lErf [mm] (nur mit sigmaZul)
   function schweissnaht({ F, faktor, a, l, sigmaZul }) {
     const FN = F * 1000;
-    if (!(FN > 0 && a > 0 && l > 0)) return null;
+    if (!(FN > 0 && faktor > 0 && a > 0 && l > 0)) return null;
     const Aw = a * l;
     const s = FN / Aw / faktor;
     const r = { Aw, s, auslastung: sigmaZul > 0 ? s / sigmaZul : NaN };

@@ -11,8 +11,8 @@ authors:
 repository-code: https://github.com/tkai-tech/engicalc-core
 url: https://engicalc.tkai.tech
 license: MIT
-version: 0.2.0
-date-released: 2026-12-23
+version: 0.2.1
+date-released: 2026-12-27
 keywords:
   - engineering
   - maschinenbau
